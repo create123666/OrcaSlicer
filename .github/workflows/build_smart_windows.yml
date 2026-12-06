@@ -9,8 +9,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: build-smart-windows-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-smart-windows-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   build_windows:

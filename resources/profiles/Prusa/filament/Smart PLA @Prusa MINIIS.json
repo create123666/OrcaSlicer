@@ -12,6 +12,9 @@
 	"filament_max_volumetric_speed": [
 		"11"
 	],
+	"overhang_fan_graded": [
+		"1"
+	],
 	"nozzle_temperature": [
 		"215"
 	],
