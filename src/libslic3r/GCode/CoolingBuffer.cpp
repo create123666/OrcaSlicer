@@ -1121,7 +1121,7 @@ std::string CoolingBuffer::apply_layer_cooldown(
             ironing_fan_control = ironing_fan_speed >= 0;
 
             // ORCA (smart fork): small loops never get less fan than the layer around them.
-            small_feature_fan_speed   = std::max(EXTRUDER_CONFIG(small_feature_fan_speed), fan_speed_new);
+            small_feature_fan_speed   = std::max<int>(EXTRUDER_CONFIG(small_feature_fan_speed), int(fan_speed_new));
             small_feature_fan_control = EXTRUDER_CONFIG(small_feature_fan_speed) >= 0;
 #undef EXTRUDER_CONFIG
             
