@@ -1,6 +1,6 @@
 {
 	"name": "Prusa",
-	"version": "02.04.00.23",
+	"version": "02.04.00.24",
 	"force_update": "0",
 	"description": "Prusa configurations",
 	"machine_model_list": [
@@ -281,6 +281,10 @@
 		{
 			"name": "0.15mm Standard @MINIIS 0.6",
 			"sub_path": "process/0.15mm Standard @MINIIS 0.6.json"
+		},
+		{
+			"name": "0.20mm Smart @MINIIS",
+			"sub_path": "process/0.20mm Smart @MINIIS.json"
 		},
 		{
 			"name": "0.20mm Standard @MINIIS",
@@ -2679,6 +2683,10 @@
 		{
 			"name": "Generic PLA HF @Prusa MINIIS 0.8",
 			"sub_path": "filament/Generic PLA HF @Prusa MINIIS 0.8.json"
+		},
+		{
+			"name": "Smart PLA @Prusa MINIIS",
+			"sub_path": "filament/Smart PLA @Prusa MINIIS.json"
 		},
 		{
 			"name": "Generic PLA-CF @Prusa",
