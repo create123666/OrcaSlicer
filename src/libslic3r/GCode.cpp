@@ -8647,6 +8647,11 @@ std::string GCode::extrude_loop(const ExtrusionLoop&                       loop_
 
     // extrude along the path
     std::string gcode;
+    // ORCA (smart fork): small loops (tiny islands, thin pins, small holes) cool badly because there's little
+    // plastic around them to take the heat, so they get their own fan speed when one is set.
+    const bool small_feature_fan = is_small_perimeter && m_enable_cooling_markers && FILAMENT_CONFIG(small_feature_fan_speed) >= 0;
+    if (small_feature_fan)
+        gcode += ";_SMALL_FEATURE_FAN_START\n";
     
     // Orca:
     // Port of "wipe inside before extruding an external perimeter" feature from super slicer
@@ -8890,6 +8895,8 @@ std::string GCode::extrude_loop(const ExtrusionLoop&                       loop_
         this->set_last_pos(*wipe_on_loops_dest);
     }
 
+    if (small_feature_fan)
+        gcode += ";_SMALL_FEATURE_FAN_END\n";
     return gcode;
 }
 

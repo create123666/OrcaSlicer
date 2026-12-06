@@ -4433,6 +4433,19 @@ void PrintConfigDef::init_fff_params()
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionInts{ -1 });
     
+    // ORCA (smart fork): extra cooling for small features.
+    def = this->add("small_feature_fan_speed", coInts);
+    def->label = L("Small feature fan speed");
+    def->tooltip = L("Part cooling fan speed for small loops: tiny islands, thin pins and small holes, the loops shorter than "
+                     "the small perimeter threshold. They have little plastic around them to take the heat, so they sag and "
+                     "blob without extra cooling. The layer fan speed is used when it is higher."
+                     "\nSet to -1 to disable it.");
+    def->sidetext = "%";
+    def->min = -1;
+    def->max = 100;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionInts{ -1 });
+
     def = this->add("ironing_fan_speed", coInts);
     def->label = L("Ironing fan speed");
     def->tooltip = L("This part cooling fan speed is applied when ironing. Setting this parameter to a lower than regular speed "

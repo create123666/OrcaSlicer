@@ -7,6 +7,7 @@
 #include "test_helpers.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include "libslic3r/PrintConfig.hpp"
@@ -228,6 +229,40 @@ TEST_CASE("Graded overhang fan steps with the overhang amount", "[Cooling]")
     CHECK(distinct(graded_fan) > distinct(plain_fan));
     CHECK(std::find(graded_fan.begin(), graded_fan.end(), 255) != graded_fan.end());
     CHECK(graded.find(";_OVERHANG_FAN") == std::string::npos);
+}
+
+// ORCA (smart fork): loops shorter than the small perimeter threshold print with the small feature fan speed.
+TEST_CASE("Small loops get the small feature fan speed", "[Cooling]")
+{
+    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
+    config.set_deserialize_strict({
+        { "layer_height",                0.2 },
+        { "initial_layer_print_height",  0.2 },
+        { "small_perimeter_threshold",   "4" },
+        { "slow_down_for_layer_cooling", false },
+    });
+    config.set_key_value("fan_max_speed", new ConfigOptionFloats{20.0});
+    config.set_key_value("fan_min_speed", new ConfigOptionFloats{20.0});
+    config.set_key_value("close_fan_the_first_x_layers", new ConfigOptionInts{1});
+    config.set_key_value("full_fan_speed_layer", new ConfigOptionInts{0});
+
+    const auto has_fan = [](const std::string &gcode, const std::string &command) {
+        std::istringstream input(gcode);
+        std::string line;
+        while (std::getline(input, line))
+            if (line.rfind(command, 0) == 0 && (line.size() == command.size() || !std::isdigit((unsigned char) line[command.size()])))
+                return true;
+        return false;
+    };
+
+    // A 3 mm pin: every loop is shorter than the 4 mm-radius threshold.
+    const std::string plain = slice({ make_cylinder(1.5, 5.0) }, config);
+    CHECK_FALSE(has_fan(plain, "M106 S204"));
+
+    config.set_key_value("small_feature_fan_speed", new ConfigOptionInts{80});
+    const std::string cooled = slice({ make_cylinder(1.5, 5.0) }, config);
+    CHECK(has_fan(cooled, "M106 S204")); // 80%
+    CHECK(cooled.find(";_SMALL_FEATURE_FAN") == std::string::npos);
 }
 
 // Speeds of the extruding moves, in mm/s, in print order.

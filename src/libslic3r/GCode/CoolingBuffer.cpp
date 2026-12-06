@@ -102,6 +102,9 @@ struct CoolingLine
         // Belt printers: extrusions within the first-layer band above the belt.
         TYPE_BELT_BAND_START           = 1 << 21,
         TYPE_BELT_BAND_END             = 1 << 22,
+        // ORCA (smart fork): small loops with their own fan speed.
+        TYPE_SMALL_FEATURE_FAN_START   = 1 << 23,
+        TYPE_SMALL_FEATURE_FAN_END     = 1 << 24,
     };
 
     CoolingLine(unsigned int type, size_t  line_start, size_t  line_end) :
@@ -703,6 +706,10 @@ std::vector<PerExtruderAdjustments> CoolingBuffer::parse_layer_gcode(const std::
             line.type = CoolingLine::TYPE_SUPPORT_INTERFACE_FAN_START;
         } else if (boost::starts_with(sline, ";_SUPP_INTERFACE_FAN_END")) {
             line.type = CoolingLine::TYPE_SUPPORT_INTERFACE_FAN_END;
+        } else if (boost::starts_with(sline, ";_SMALL_FEATURE_FAN_START")) {
+            line.type = CoolingLine::TYPE_SMALL_FEATURE_FAN_START;
+        } else if (boost::starts_with(sline, ";_SMALL_FEATURE_FAN_END")) {
+            line.type = CoolingLine::TYPE_SMALL_FEATURE_FAN_END;
         } else if (boost::starts_with(sline, ";_IRONING_FAN_START")) { // ORCA: Add support for ironing fan speed control
             line.type = CoolingLine::TYPE_IRONING_FAN_START;
         } else if (boost::starts_with(sline, ";_IRONING_FAN_END")) { // ORCA: Add support for ironing fan speed control
@@ -1005,7 +1012,10 @@ std::string CoolingBuffer::apply_layer_cooldown(
     int  supp_interface_fan_speed = 0;
     bool ironing_fan_control= false; // ORCA: Add support for ironing fan speed control
     int  ironing_fan_speed   = 0; // ORCA: Add support for ironing fan speed control
+    bool small_feature_fan_control = false; // ORCA (smart fork)
+    int  small_feature_fan_speed   = 0;
     auto change_extruder_set_fan = [ this, layer_id, layer_time, &new_gcode, part_cooling_fan_min_pwm,
+        &small_feature_fan_control, &small_feature_fan_speed,
         &overhang_fan_control, &overhang_fan_speed,
         &internal_bridge_fan_control, &internal_bridge_fan_speed,
         &supp_interface_fan_control, &supp_interface_fan_speed,
@@ -1050,6 +1060,8 @@ std::string CoolingBuffer::apply_layer_cooldown(
             supp_interface_fan_control  = false;
             ironing_fan_speed           = initial_layer_fan_speed;
             ironing_fan_control         = false;
+            small_feature_fan_speed     = initial_layer_fan_speed;
+            small_feature_fan_control   = false;
             // additional_fan_speed_new is left at its configured value (auxiliary fan is independent of the
             // part-cooling override).
         } else if (int(layer_id) >= close_fan_the_first_x_layers) {
@@ -1107,6 +1119,10 @@ std::string CoolingBuffer::apply_layer_cooldown(
             // ORCA: Add support for ironing fan speed control
             ironing_fan_speed   = EXTRUDER_CONFIG(ironing_fan_speed);
             ironing_fan_control = ironing_fan_speed >= 0;
+
+            // ORCA (smart fork): small loops never get less fan than the layer around them.
+            small_feature_fan_speed   = std::max(EXTRUDER_CONFIG(small_feature_fan_speed), fan_speed_new);
+            small_feature_fan_control = EXTRUDER_CONFIG(small_feature_fan_speed) >= 0;
 #undef EXTRUDER_CONFIG
             
         } else {
@@ -1120,6 +1136,8 @@ std::string CoolingBuffer::apply_layer_cooldown(
             internal_bridge_fan_speed = 0; // ORCA: Add support for separate internal bridge fan speed control
             ironing_fan_control = false; // ORCA: Add support for ironing fan speed control
             ironing_fan_speed = 0; // ORCA: Add support for ironing fan speed control
+            small_feature_fan_control = false; // ORCA (smart fork)
+            small_feature_fan_speed   = 0;
         }
         // A tool change may keep the same configured base fan speed while the physical fan is
         // still running at the previous filament's overhang speed. Restore the base speed before
@@ -1147,6 +1165,7 @@ std::string CoolingBuffer::apply_layer_cooldown(
     std::unordered_map<int, bool> fan_speed_change_requests = {{CoolingLine::TYPE_OVERHANG_FAN_START, false},
                                                                {CoolingLine::TYPE_INTERNAL_BRIDGE_FAN_START, false}, // ORCA: Add support for separate internal bridge fan speed control
                                                                {CoolingLine::TYPE_SUPPORT_INTERFACE_FAN_START, false},
+                                                               {CoolingLine::TYPE_SMALL_FEATURE_FAN_START, false}, // ORCA (smart fork)
                                                                {CoolingLine::TYPE_IRONING_FAN_START, false}, // ORCA: Add support for ironing fan speed control
                                                                {CoolingLine::TYPE_FORCE_RESUME_FAN, false}};
     // Belt printers: a band still open from the previous layer has to take the fan back from
@@ -1203,6 +1222,16 @@ std::string CoolingBuffer::apply_layer_cooldown(
                 fan_speed_change_requests[CoolingLine::TYPE_SUPPORT_INTERFACE_FAN_START] = false;
             }
             need_set_fan = true;
+        } else if (line->type & CoolingLine::TYPE_SMALL_FEATURE_FAN_START) { // ORCA (smart fork)
+            if (small_feature_fan_control && !fan_speed_change_requests[CoolingLine::TYPE_SMALL_FEATURE_FAN_START]) {
+                fan_speed_change_requests[CoolingLine::TYPE_SMALL_FEATURE_FAN_START] = true;
+                need_set_fan = true;
+            }
+        } else if (line->type & CoolingLine::TYPE_SMALL_FEATURE_FAN_END) {
+            if (small_feature_fan_control && fan_speed_change_requests[CoolingLine::TYPE_SMALL_FEATURE_FAN_START]) {
+                fan_speed_change_requests[CoolingLine::TYPE_SMALL_FEATURE_FAN_START] = false;
+                need_set_fan = true;
+            }
         } else if (line->type & CoolingLine::TYPE_IRONING_FAN_START) {
             if (ironing_fan_control && !fan_speed_change_requests[CoolingLine::TYPE_IRONING_FAN_START]) {
                 fan_speed_change_requests[CoolingLine::TYPE_IRONING_FAN_START] = true;
@@ -1338,6 +1367,9 @@ std::string CoolingBuffer::apply_layer_cooldown(
             }
             else if (fan_speed_change_requests[CoolingLine::TYPE_SUPPORT_INTERFACE_FAN_START]){
                 set_fan(supp_interface_fan_speed);
+            }
+            else if (fan_speed_change_requests[CoolingLine::TYPE_SMALL_FEATURE_FAN_START]){ // ORCA (smart fork)
+                set_fan(small_feature_fan_speed);
             }
             else if (fan_speed_change_requests[CoolingLine::TYPE_IRONING_FAN_START]){
                 set_fan(ironing_fan_speed);

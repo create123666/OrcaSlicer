@@ -15,6 +15,9 @@
 	"overhang_fan_graded": [
 		"1"
 	],
+	"small_feature_fan_speed": [
+		"100"
+	],
 	"nozzle_temperature": [
 		"215"
 	],

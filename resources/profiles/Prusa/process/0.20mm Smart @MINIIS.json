@@ -18,5 +18,8 @@
 	"support_line_width": "0.36",
 	"sparse_infill_pattern": "gyroid",
 	"extra_perimeters_on_overhangs": "1",
-	"support_type": "tree(auto)"
+	"support_type": "tree(auto)",
+	"small_perimeter_threshold": [
+		"4"
+	]
 }
