@@ -1,0 +1,29 @@
+# Builds only the Windows x64 portable app for the "smart" branch, so each
+# change can be tried on a Windows PC without building macOS and Linux too.
+name: Build smart Windows
+
+on:
+  push:
+    branches:
+      - smart
+  workflow_dispatch:
+
+concurrency:
+  group: build-smart-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build_windows:
+    name: Build Windows x64
+    permissions:
+      actions: write
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/build_check_cache.yml
+    with:
+      os: windows-latest
+      arch: x64
+      compiler: clang
+      build-deps-only: false
+      force-build: false
+    secrets: inherit
