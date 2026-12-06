@@ -185,6 +185,51 @@ TEST_CASE("Overhang fan transitions do not depend on overhang speed", "[Cooling]
     CHECK(with_speed_fan == without_speed_fan);
 }
 
+// ORCA (smart fork): a graded overhang fan steps between the layer fan speed and the overhang fan speed
+// with how far the wall hangs out, instead of jumping straight to the overhang fan speed.
+TEST_CASE("Graded overhang fan steps with the overhang amount", "[Cooling]")
+{
+    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
+    config.set_deserialize_strict({
+        { "enable_arc_fitting",             "disabled" },
+        { "enable_overhang_bridge_fan",     true },
+        { "initial_layer_print_height",     0.3 },
+        { "layer_height",                   0.3 },
+        { "slow_down_for_layer_cooling",    false },
+    });
+    config.set_key_value("fan_max_speed", new ConfigOptionFloats{20.0});
+    config.set_key_value("fan_min_speed", new ConfigOptionFloats{20.0});
+    config.set_key_value("overhang_fan_speed", new ConfigOptionInts{100});
+    config.set_key_value("overhang_fan_threshold", new ConfigOptionEnumsGeneric{Overhang_threshold_1_4});
+
+    // Fan values (0..255) of every M106 in the print.
+    const auto fan_values = [](const std::string &gcode) {
+        std::vector<int> values;
+        std::istringstream input(gcode);
+        std::string line;
+        while (std::getline(input, line))
+            if (line.rfind("M106 S", 0) == 0)
+                values.push_back(std::stoi(line.substr(6)));
+        return values;
+    };
+    const auto distinct = [](std::vector<int> v) {
+        std::sort(v.begin(), v.end());
+        return size_t(std::unique(v.begin(), v.end()) - v.begin());
+    };
+
+    const std::string plain = slice({ make_sphere(50.0, PI / 24.0) }, config);
+    const std::vector<int> plain_fan = fan_values(plain);
+    REQUIRE(std::find(plain_fan.begin(), plain_fan.end(), 255) != plain_fan.end());
+
+    config.set_key_value("overhang_fan_graded", new ConfigOptionBools{true});
+    const std::string graded = slice({ make_sphere(50.0, PI / 24.0) }, config);
+    const std::vector<int> graded_fan = fan_values(graded);
+    // The steps in between show up as fan values the plain overhang fan never uses.
+    CHECK(distinct(graded_fan) > distinct(plain_fan));
+    CHECK(std::find(graded_fan.begin(), graded_fan.end(), 255) != graded_fan.end());
+    CHECK(graded.find(";_OVERHANG_FAN") == std::string::npos);
+}
+
 // Speeds of the extruding moves, in mm/s, in print order.
 static std::vector<double> extrusion_speeds(const std::string &gcode, const DynamicPrintConfig &config)
 {

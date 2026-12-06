@@ -292,6 +292,7 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & /* n
         "enable_overhang_bridge_fan",
         "overhang_fan_speed",
         "overhang_fan_threshold",
+        "overhang_fan_graded",
         "slow_down_for_layer_cooling",
         "default_acceleration",
         "deretraction_speed",

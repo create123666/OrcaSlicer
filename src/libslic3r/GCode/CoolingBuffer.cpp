@@ -119,6 +119,8 @@ struct CoolingLine
     }
 
     size_t  type;
+    // ORCA (smart fork): for TYPE_OVERHANG_FAN_START, how far (0..100) toward the overhang fan speed to go.
+    int     fan_level { 100 };
     // Start of this line at the G-code snippet.
     size_t  line_start;
     // End of this line at the G-code snippet.
@@ -685,6 +687,12 @@ std::vector<PerExtruderAdjustments> CoolingBuffer::parse_layer_gcode(const std::
             }
         } else if (boost::starts_with(sline, ";_OVERHANG_FAN_START")) {
             line.type = CoolingLine::TYPE_OVERHANG_FAN_START;
+            // ORCA (smart fork): a graded overhang fan writes its level as ";_OVERHANG_FAN_START:<0..100>".
+            if (const size_t colon = sline.find(':'); colon != std::string::npos) {
+                int level = 100;
+                std::from_chars(sline.data() + colon + 1, sline.data() + sline.size(), level);
+                line.fan_level = std::clamp(level, 0, 100);
+            }
         } else if (boost::starts_with(sline, ";_OVERHANG_FAN_END")) {
             line.type = CoolingLine::TYPE_OVERHANG_FAN_END;
         } else if (boost::starts_with(sline, ";_INTERNAL_BRIDGE_FAN_START")) { // ORCA: Add support for separate internal bridge fan speed control
@@ -1144,6 +1152,7 @@ std::string CoolingBuffer::apply_layer_cooldown(
     // Belt printers: a band still open from the previous layer has to take the fan back from
     // the layer-level speed issued just above.
     bool need_set_fan = m_belt_band_active;
+    int  overhang_fan_level = 100;
 
     for (const CoolingLine *line : lines) {
         const char *line_start  = gcode.c_str() + line->line_start;
@@ -1163,9 +1172,11 @@ std::string CoolingBuffer::apply_layer_cooldown(
             }
             new_gcode.append(line_start, line_end - line_start);
         } else if (line->type & CoolingLine::TYPE_OVERHANG_FAN_START) {
-            if (overhang_fan_control && !fan_speed_change_requests[CoolingLine::TYPE_OVERHANG_FAN_START]) {
+            if (overhang_fan_control &&
+                (!fan_speed_change_requests[CoolingLine::TYPE_OVERHANG_FAN_START] || line->fan_level != overhang_fan_level)) {
                 need_set_fan = true;
                 fan_speed_change_requests[CoolingLine::TYPE_OVERHANG_FAN_START] = true;
+                overhang_fan_level = line->fan_level;
            }
         } else if (line->type & CoolingLine::TYPE_OVERHANG_FAN_END) {
             if (overhang_fan_control && fan_speed_change_requests[CoolingLine::TYPE_OVERHANG_FAN_START]) {
@@ -1319,7 +1330,9 @@ std::string CoolingBuffer::apply_layer_cooldown(
                 set_fan(0);
                 fan_speed_change_requests[CoolingLine::TYPE_FORCE_RESUME_FAN] = false;
             } else if (fan_speed_change_requests[CoolingLine::TYPE_OVERHANG_FAN_START]){
-                set_fan(overhang_fan_speed);
+                // ORCA (smart fork): a graded overhang goes only part of the way from the layer fan speed.
+                const int base = std::max(m_fan_speed, 0);
+                set_fan(base + (overhang_fan_speed - base) * overhang_fan_level / 100);
             } else if (fan_speed_change_requests[CoolingLine::TYPE_INTERNAL_BRIDGE_FAN_START]){ // ORCA: Add support for separate internal bridge fan speed control
                 set_fan(internal_bridge_fan_speed);
             }

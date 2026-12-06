@@ -3456,6 +3456,7 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
     m_last_layer_accumulated_mass = 0.0;
     m_is_role_based_fan_on.fill(false);
     m_role_based_fan_marker_layer.fill(-1);
+    m_overhang_fan_level = -1;
 
     m_fan_mover.reset();
     m_ordering_cache.clear();
@@ -9313,6 +9314,19 @@ static float overhang_fan_overlap_threshold(int overhang_fan_threshold)
     }
 }
 
+// ORCA (smart fork): how far toward the overhang fan speed a graded overhang fan goes, 20..100 in steps of 20.
+// Just past the activation threshold is 20; a line with nothing under it is 100.
+static int overhang_fan_level(float overlap, int overhang_fan_threshold, ExtrusionRole role)
+{
+    if (role == erBridgeInfill || role == erOverhangPerimeter)
+        return 100;
+    const float overlap_threshold = overhang_fan_overlap_threshold(overhang_fan_threshold);
+    if (overlap_threshold <= 0.f)
+        return 100;
+    const float hang = std::clamp((overlap_threshold - overlap) / overlap_threshold, 0.f, 1.f);
+    return std::clamp(int(std::ceil(hang * 5.f)) * 20, 20, 100);
+}
+
 static bool overhang_fan_active(float overlap, int overhang_fan_threshold, ExtrusionRole role)
 {
     if (role == erBridgeInfill || role == erOverhangPerimeter)
@@ -10055,6 +10069,7 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
 
     auto overhang_fan_threshold = FILAMENT_CONFIG(overhang_fan_threshold);
     auto enable_overhang_bridge_fan = FILAMENT_CONFIG(enable_overhang_bridge_fan);
+    const bool overhang_fan_graded  = FILAMENT_CONFIG(overhang_fan_graded);
 
     if (enable_overhang_bridge_fan &&
         (path.role() == erBridgeInfill || path.role() == erOverhangPerimeter ||
@@ -10356,7 +10371,22 @@ std::string GCode::_extrude_piece(const ExtrusionPath &path, const std::string &
             if (m_enable_cooling_markers) {
                 if (enable_overhang_bridge_fan) {
                     cur_fan_enabled = overhang_fan_active(processed_point.overlap, overhang_fan_threshold, path.role());
-                    append_role_based_fan_marker(erOverhangPerimeter, "_OVERHANG"sv, pre_fan_enabled && cur_fan_enabled);
+                    const bool overhang_fan_on = pre_fan_enabled && cur_fan_enabled;
+                    if (overhang_fan_graded && overhang_fan_on) {
+                        // ORCA (smart fork): the START marker carries the level, and a new level needs a new marker.
+                        const int level = overhang_fan_level(processed_point.overlap, overhang_fan_threshold, path.role());
+                        if (!m_is_role_based_fan_on[erOverhangPerimeter] ||
+                            m_role_based_fan_marker_layer[erOverhangPerimeter] != m_layer_index || m_overhang_fan_level != level) {
+                            gcode += ";_OVERHANG_FAN_START:" + std::to_string(level) + "\n";
+                            m_is_role_based_fan_on[erOverhangPerimeter]        = true;
+                            m_role_based_fan_marker_layer[erOverhangPerimeter] = m_layer_index;
+                            m_overhang_fan_level                               = level;
+                        }
+                    } else {
+                        append_role_based_fan_marker(erOverhangPerimeter, "_OVERHANG"sv, overhang_fan_on);
+                        if (!overhang_fan_on)
+                            m_overhang_fan_level = -1;
+                    }
                     pre_fan_enabled = cur_fan_enabled;
 
                     // ORCA: Add support for separate internal bridge fan speed control

@@ -1664,6 +1664,16 @@ void PrintConfigDef::init_fff_params()
     def->enum_labels.emplace_back("95%");
     def->set_default_value(new ConfigOptionEnumsGeneric{ (int)Overhang_threshold_bridge });
 
+    // ORCA (smart fork): graded overhang cooling.
+    def = this->add("overhang_fan_graded", coBools);
+    def->label = L("Grade overhang fan by overhang amount");
+    def->tooltip = L("Instead of switching straight to the overhang fan speed once a line passes the activation threshold, "
+                     "raise the fan in steps with how far the line hangs out: a little for a slight overhang, up to the full "
+                     "overhang fan speed for a line with nothing under it. Bridges and overhang perimeters always get the full "
+                     "overhang fan speed.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBools{ false });
+
     def = this->add("bridge_angle", coFloat);
     def->label = L("External bridge infill direction");
     def->category = L("Strength");
