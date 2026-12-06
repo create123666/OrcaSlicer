@@ -35,3 +35,31 @@ jobs:
     with:
       os: windows-latest
       artifact: ${{ github.sha }}-tests-windows-x64
+  # Puts each finished build on the "smart-latest" release, where Open Slicer.bat
+  # on the PC picks it up by itself (public download, no sign-in needed).
+  publish:
+    name: Publish smart-latest
+    needs: build_windows
+    if: ${{ !cancelled() && needs.build_windows.result == 'success' && github.ref == 'refs/heads/smart' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download the portable build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: OrcaSlicer_Windows_*_portable
+          path: portable
+      - name: Zip and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          dir=$(find portable -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          (cd "$dir" && zip -qr "$GITHUB_WORKSPACE/OrcaSlicer_smart_windows.zip" .)
+          gh release delete smart-latest --repo "$REPO" --cleanup-tag --yes || true
+          gh release create smart-latest "$GITHUB_WORKSPACE/OrcaSlicer_smart_windows.zip" \
+            --repo "$REPO" --target "$GITHUB_SHA" --prerelease \
+            --title "Smart build ${GITHUB_SHA::7}" \
+            --notes "Built from ${GITHUB_SHA}. Open Slicer.bat downloads this automatically."
